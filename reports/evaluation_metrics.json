@@ -1,0 +1,71 @@
+{
+  "checkpoint_path": "D:\\MediscanAI\\models\\best_model.pth",
+  "architecture": "mobilenet_v2",
+  "best_epoch": 4,
+  "validation_results": {
+    "samples": 180,
+    "benign_count": 145,
+    "malignant_count": 35,
+    "threshold": 0.5,
+    "accuracy": 0.7722,
+    "precision_malignant": 0.4375,
+    "recall_malignant": 0.6,
+    "specificity_benign": 0.8138,
+    "f1_malignant": 0.506,
+    "f1_macro": 0.679,
+    "roc_auc": 0.789,
+    "confusion_matrix": {
+      "labels": [
+        "Benign (0)",
+        "Malignant (1)"
+      ],
+      "matrix": [
+        [
+          118,
+          27
+        ],
+        [
+          14,
+          21
+        ]
+      ],
+      "tn": 118,
+      "fp": 27,
+      "fn": 14,
+      "tp": 21
+    }
+  },
+  "held_out_test_results": {
+    "samples": 379,
+    "benign_count": 304,
+    "malignant_count": 75,
+    "threshold": 0.5,
+    "accuracy": 0.7441,
+    "precision_malignant": 0.4068,
+    "recall_malignant": 0.64,
+    "specificity_benign": 0.7697,
+    "f1_malignant": 0.4974,
+    "f1_macro": 0.6629,
+    "roc_auc": 0.7548,
+    "confusion_matrix": {
+      "labels": [
+        "Benign (0)",
+        "Malignant (1)"
+      ],
+      "matrix": [
+        [
+          234,
+          70
+        ],
+        [
+          27,
+          48
+        ]
+      ],
+      "tn": 234,
+      "fp": 70,
+      "fn": 27,
+      "tp": 48
+    }
+  }
+}

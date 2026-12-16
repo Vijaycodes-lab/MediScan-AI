@@ -1,0 +1,17 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Raw dataset & large intermediate image outputs (keep source code and lightweight best_model.pth)
+dataset/
+data/processed/images/
+data/processed/features.npz
+reports/generated/
+
+# Environment / IDE
+.env
+.venv/
+venv/
+.vscode/

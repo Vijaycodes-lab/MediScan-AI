@@ -1,0 +1,51 @@
+{
+  "note": "Unsupervised visual clustering only; does not represent clinical diagnosis labels.",
+  "train_samples": 900,
+  "test_samples": 379,
+  "feature_dim": 38,
+  "pca_components": 10,
+  "pca_cumulative_variance": 0.9537,
+  "kmeans_sweep": [
+    {
+      "k": 2,
+      "silhouette_score": 0.2225,
+      "inertia": 25349.94
+    },
+    {
+      "k": 3,
+      "silhouette_score": 0.2028,
+      "inertia": 21506.91
+    },
+    {
+      "k": 4,
+      "silhouette_score": 0.2349,
+      "inertia": 18446.03
+    },
+    {
+      "k": 5,
+      "silhouette_score": 0.2387,
+      "inertia": 16285.39
+    },
+    {
+      "k": 6,
+      "silhouette_score": 0.2124,
+      "inertia": 14922.89
+    }
+  ],
+  "selected_k": 5,
+  "selected_silhouette": 0.2387,
+  "train_cluster_counts": {
+    "0": 339,
+    "1": 146,
+    "2": 195,
+    "3": 161,
+    "4": 59
+  },
+  "test_cluster_counts": {
+    "0": 139,
+    "1": 54,
+    "2": 89,
+    "3": 74,
+    "4": 23
+  }
+}

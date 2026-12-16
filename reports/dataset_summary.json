@@ -1,0 +1,213 @@
+{
+  "dataset_dir": "D:\\MediscanAI\\dataset",
+  "task": "ISIC 2016 Task 3 Binary Classification (Benign vs Malignant)",
+  "isic2016_train_images": {
+    "exists": true,
+    "path": "D:\\MediscanAI\\dataset\\ISBI2016_ISIC_Part1_Training_Data\\ISBI2016_ISIC_Part1_Training_Data",
+    "total_files": 900,
+    "verified_images": 900,
+    "unsupported_files": [],
+    "corrupted_images": [],
+    "duplicate_stems": [],
+    "formats": {
+      "JPEG": 900
+    },
+    "modes": {
+      "RGB": 900
+    },
+    "width_range": [
+      576,
+      4288
+    ],
+    "height_range": [
+      542,
+      2848
+    ],
+    "unique_dimension_count": 74,
+    "top_dimensions": [
+      {
+        "width": 1024,
+        "height": 768,
+        "count": 450
+      },
+      {
+        "width": 3024,
+        "height": 2016,
+        "count": 70
+      },
+      {
+        "width": 767,
+        "height": 576,
+        "count": 51
+      },
+      {
+        "width": 4288,
+        "height": 2848,
+        "count": 51
+      },
+      {
+        "width": 2048,
+        "height": 1536,
+        "count": 43
+      },
+      {
+        "width": 3072,
+        "height": 2304,
+        "count": 41
+      },
+      {
+        "width": 919,
+        "height": 802,
+        "count": 39
+      },
+      {
+        "width": 1504,
+        "height": 1129,
+        "count": 37
+      },
+      {
+        "width": 1022,
+        "height": 767,
+        "count": 14
+      },
+      {
+        "width": 824,
+        "height": 719,
+        "count": 9
+      }
+    ]
+  },
+  "isic2016_test_images": {
+    "exists": true,
+    "path": "D:\\MediscanAI\\dataset\\ISBI2016_ISIC_Part1_Test_Data\\ISBI2016_ISIC_Part1_Test_Data",
+    "total_files": 379,
+    "verified_images": 379,
+    "unsupported_files": [],
+    "corrupted_images": [],
+    "duplicate_stems": [],
+    "formats": {
+      "JPEG": 379
+    },
+    "modes": {
+      "RGB": 379
+    },
+    "width_range": [
+      576,
+      4288
+    ],
+    "height_range": [
+      540,
+      2848
+    ],
+    "unique_dimension_count": 43,
+    "top_dimensions": [
+      {
+        "width": 1024,
+        "height": 768,
+        "count": 210
+      },
+      {
+        "width": 4288,
+        "height": 2848,
+        "count": 25
+      },
+      {
+        "width": 767,
+        "height": 576,
+        "count": 17
+      },
+      {
+        "width": 2048,
+        "height": 1536,
+        "count": 16
+      },
+      {
+        "width": 3072,
+        "height": 2304,
+        "count": 15
+      },
+      {
+        "width": 919,
+        "height": 802,
+        "count": 15
+      },
+      {
+        "width": 3024,
+        "height": 2016,
+        "count": 15
+      },
+      {
+        "width": 1504,
+        "height": 1129,
+        "count": 13
+      },
+      {
+        "width": 1022,
+        "height": 767,
+        "count": 8
+      },
+      {
+        "width": 824,
+        "height": 719,
+        "count": 7
+      }
+    ]
+  },
+  "isic2016_train_csv": {
+    "exists": true,
+    "path": "D:\\MediscanAI\\dataset\\ISBI2016_ISIC_Part3_Training_GroundTruth.csv",
+    "has_header": false,
+    "header_or_first_row": [
+      "ISIC_0000000",
+      "benign"
+    ],
+    "column_count": 2,
+    "record_count": 900,
+    "unique_id_count": 900,
+    "duplicate_ids": [],
+    "invalid_rows": [],
+    "raw_label_values": {
+      "benign": 727,
+      "malignant": 173
+    },
+    "class_distribution": {
+      "benign": 727,
+      "malignant": 173
+    }
+  },
+  "isic2016_test_csv": {
+    "exists": true,
+    "path": "D:\\MediscanAI\\dataset\\ISBI2016_ISIC_Part3_Test_GroundTruth.csv",
+    "has_header": false,
+    "header_or_first_row": [
+      "ISIC_0000003",
+      "0.0"
+    ],
+    "column_count": 2,
+    "record_count": 379,
+    "unique_id_count": 379,
+    "duplicate_ids": [],
+    "invalid_rows": [],
+    "raw_label_values": {
+      "0.0": 304,
+      "1.0": 75
+    },
+    "class_distribution": {
+      "benign": 304,
+      "malignant": 75
+    }
+  },
+  "alignment": {
+    "train_matched": 900,
+    "train_missing_images": [],
+    "train_unlabeled_images": [],
+    "test_matched": 379,
+    "test_missing_images": [],
+    "test_unlabeled_images": [],
+    "train_test_image_overlap": 0,
+    "ready_for_supervised_training": true
+  },
+  "unused_reference_files": {
+    "isic2018_csv_excluded_per_rules": "D:\\MediscanAI\\dataset\\ISIC2018_Task3_Training_GroundTruth.csv"
+  }
+}

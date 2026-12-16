@@ -1,0 +1,108 @@
+{
+  "architecture": "mobilenet_v2",
+  "device": "cpu",
+  "seed": 42,
+  "pos_weight": 4.2174,
+  "best_epoch": 4,
+  "best_val_loss": 0.9576,
+  "total_training_seconds": 420.91,
+  "best_model_path": "D:\\MediscanAI\\models\\best_model.pth",
+  "history": [
+    {
+      "epoch": 1.0,
+      "lr": 0.0002,
+      "train_loss": 0.9751,
+      "train_acc": 0.65,
+      "val_loss": 1.0178,
+      "val_acc": 0.6778,
+      "val_malignant_recall": 0.6857,
+      "val_macro_f1": 0.6122,
+      "val_roc_auc": 0.736,
+      "epoch_seconds": 53.23
+    },
+    {
+      "epoch": 2.0,
+      "lr": 0.0002,
+      "train_loss": 0.8133,
+      "train_acc": 0.7333,
+      "val_loss": 1.0152,
+      "val_acc": 0.6556,
+      "val_malignant_recall": 0.7429,
+      "val_macro_f1": 0.6021,
+      "val_roc_auc": 0.7505,
+      "epoch_seconds": 55.47
+    },
+    {
+      "epoch": 3.0,
+      "lr": 0.0002,
+      "train_loss": 0.6625,
+      "train_acc": 0.7903,
+      "val_loss": 1.1129,
+      "val_acc": 0.7611,
+      "val_malignant_recall": 0.5429,
+      "val_macro_f1": 0.6575,
+      "val_roc_auc": 0.75,
+      "epoch_seconds": 51.15
+    },
+    {
+      "epoch": 4.0,
+      "lr": 0.0002,
+      "train_loss": 0.5885,
+      "train_acc": 0.8292,
+      "val_loss": 0.9576,
+      "val_acc": 0.7722,
+      "val_malignant_recall": 0.6,
+      "val_macro_f1": 0.679,
+      "val_roc_auc": 0.789,
+      "epoch_seconds": 51.33
+    },
+    {
+      "epoch": 5.0,
+      "lr": 0.0002,
+      "train_loss": 0.5266,
+      "train_acc": 0.8569,
+      "val_loss": 1.0996,
+      "val_acc": 0.6667,
+      "val_malignant_recall": 0.7714,
+      "val_macro_f1": 0.6149,
+      "val_roc_auc": 0.7829,
+      "epoch_seconds": 53.74
+    },
+    {
+      "epoch": 6.0,
+      "lr": 0.0002,
+      "train_loss": 0.5276,
+      "train_acc": 0.8194,
+      "val_loss": 1.1265,
+      "val_acc": 0.6222,
+      "val_malignant_recall": 0.6571,
+      "val_macro_f1": 0.5635,
+      "val_roc_auc": 0.7527,
+      "epoch_seconds": 52.66
+    },
+    {
+      "epoch": 7.0,
+      "lr": 0.0001,
+      "train_loss": 0.4519,
+      "train_acc": 0.8667,
+      "val_loss": 1.185,
+      "val_acc": 0.7278,
+      "val_malignant_recall": 0.6571,
+      "val_macro_f1": 0.6497,
+      "val_roc_auc": 0.7894,
+      "epoch_seconds": 52.11
+    },
+    {
+      "epoch": 8.0,
+      "lr": 0.0001,
+      "train_loss": 0.3388,
+      "train_acc": 0.8875,
+      "val_loss": 0.9991,
+      "val_acc": 0.7444,
+      "val_malignant_recall": 0.6571,
+      "val_macro_f1": 0.6642,
+      "val_roc_auc": 0.8059,
+      "epoch_seconds": 51.15
+    }
+  ]
+}

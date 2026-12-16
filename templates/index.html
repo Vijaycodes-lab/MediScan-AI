@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediScan AI — Skin Lesion Analysis &amp; Triage Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">MS</span>
+        <div>
+          <h1>MediScan AI</h1>
+          <p>ISIC 2016 Skin Lesion Analysis &amp; Triage Assistant</p>
+        </div>
+      </div>
+      <div class="status-pill" id="modelStatusPill">Checking model...</div>
+    </div>
+  </header>
+
+  <main class="container main-grid">
+    <section class="card upload-card">
+      <h2>1. Upload Skin Lesion Image</h2>
+      <p class="muted">Accepted formats: <strong>JPG / JPEG</strong> (max 15 MB). Images are resized to 224&times;224 RGB for MobileNetV2 analysis.</p>
+
+      <label class="dropzone" id="dropzone" for="imageInput">
+        <input type="file" id="imageInput" accept=".jpg,.jpeg,image/jpeg" hidden />
+        <div class="dropzone-content" id="dropzonePrompt">
+          <div class="upload-icon">&#8682;</div>
+          <p><strong>Click to select</strong> or drag and drop a JPG/JPEG lesion image</p>
+        </div>
+        <img id="previewImage" class="preview-img hidden" alt="Uploaded lesion preview" />
+      </label>
+
+      <div class="file-meta hidden" id="fileMeta"></div>
+      <div class="error-banner hidden" id="errorBanner" role="alert"></div>
+
+      <div class="actions">
+        <button id="analyzeBtn" class="btn btn-primary" disabled>Analyze Lesion</button>
+        <button id="resetBtn" class="btn btn-secondary hidden" type="button">Clear</button>
+      </div>
+    </section>
+
+    <section class="card results-card">
+      <h2>2. Analysis &amp; Triage Dashboard</h2>
+      <div id="emptyState" class="empty-state">
+        Upload a JPG/JPEG skin lesion image and click <strong>Analyze Lesion</strong> to view the prediction, confidence score, triage guidance, and downloadable PDF report.
+      </div>
+
+      <div id="resultsPanel" class="results-panel hidden">
+        <div class="prediction-header" id="predictionHeader">
+          <div>
+            <span class="label-small">Predicted Category</span>
+            <h3 id="predictedClass">—</h3>
+          </div>
+          <div class="confidence-box">
+            <span class="label-small">Confidence</span>
+            <strong id="confidencePercent">—</strong>
+          </div>
+        </div>
+
+        <div class="prob-bars">
+          <div class="prob-row">
+            <span>Benign Probability</span>
+            <span id="benignPct">0%</span>
+          </div>
+          <div class="bar-track"><div id="benignBar" class="bar-fill benign"></div></div>
+
+          <div class="prob-row">
+            <span>Malignant Probability</span>
+            <span id="malignantPct">0%</span>
+          </div>
+          <div class="bar-track"><div id="malignantBar" class="bar-fill malignant"></div></div>
+        </div>
+
+        <div class="triage-box">
+          <div class="risk-tag" id="riskLevel">—</div>
+          <p id="summaryText"></p>
+          <p id="triageRecommendation" class="recommendation"></p>
+        </div>
+
+        <div class="model-meta" id="modelMeta"></div>
+
+        <div class="caution-box" id="disclaimerBox"></div>
+
+        <div class="actions">
+          <a id="downloadPdfBtn" class="btn btn-primary" href="#" download>Download PDF Report</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <p>MediScan AI is an educational and research prototype trained on ISIC 2016 Task 3. It is not a clinically validated diagnostic medical device.</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
