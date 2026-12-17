@@ -19,6 +19,7 @@ from app import ReportStore, create_app
 from src.config import ISIC2016_TEST_DIR, MODELS_DIR
 from src.inference_service import (
     INVALID_SKIN_IMAGE_MESSAGE,
+    OTHER_SKIN_CONDITION_MESSAGE,
     UNCERTAIN_PREDICTION_MESSAGE,
     LesionAnalyzerService,
     validate_and_open_jpeg,
@@ -223,7 +224,29 @@ class TestMediScanAI(unittest.TestCase):
                     unc_body = unc_res.json()
                     self.assertEqual(unc_body["status"], "uncertain")
                     self.assertEqual(unc_body["predicted_class"], "Uncertain")
+                    self.assertIsNone(unc_body["benign_probability"])
+                    self.assertIsNone(unc_body["malignant_probability"])
                     self.assertEqual(unc_body["message"], UNCERTAIN_PREDICTION_MESSAGE)
+
+                # Verify scope head blocks Benign/Malignant percentages cleanly when triggered
+                out_scope_analyzer = LesionAnalyzerService(
+                    model_path=ckpt_path,
+                    domain_gate_path=gate_path,
+                    scope_classifier_path=None,
+                )
+                out_scope_analyzer.ensure_loaded()
+                # Verify scope head blocks Benign/Malignant percentages cleanly when triggered
+                out_scope_analyzer._scope_head = {
+                    "coef": torch.zeros((1, 1280), dtype=torch.float32),
+                    "intercept": torch.tensor([-5.0], dtype=torch.float32),
+                    "threshold": 0.5,
+                }
+                with Image.open(lesion_path) as im:
+                    scope_res = out_scope_analyzer.predict_pil(im.convert("RGB"), "skin_cond.jpg")
+                self.assertEqual(scope_res["status"], "out_of_scope")
+                self.assertEqual(scope_res["message"], OTHER_SKIN_CONDITION_MESSAGE)
+                self.assertIsNone(scope_res["benign_probability"])
+                self.assertIsNone(scope_res["malignant_probability"])
 
     def test_pdf_generator_direct(self) -> None:
         img = Image.new("RGB", (180, 180), color=(140, 90, 80))

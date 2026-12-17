@@ -1,4 +1,4 @@
-"""Cached CPU MobileNetV2 inference service with domain & confidence validation."""
+"""Cached CPU MobileNetV2 inference service with domain, scope, and reliability gates."""
 
 from __future__ import annotations
 
@@ -13,13 +13,20 @@ import torch
 from PIL import Image, UnidentifiedImageError
 
 from src.config import MODELS_DIR, TARGET_IMAGE_SIZE
-from src.mobilenetv2_arch import load_domain_gate_checkpoint, load_inference_checkpoint
+from src.mobilenetv2_arch import (
+    load_domain_gate_checkpoint,
+    load_inference_checkpoint,
+    load_scope_classifier_checkpoint,
+)
 
 DEFAULT_MODEL_PATH = Path(
     os.environ.get("MEDISCAN_MODEL_PATH", MODELS_DIR / "best_model.pth")
 )
 DEFAULT_DOMAIN_GATE_PATH = Path(
     os.environ.get("MEDISCAN_DOMAIN_GATE_PATH", MODELS_DIR / "domain_gate.pt")
+)
+DEFAULT_SCOPE_CLASSIFIER_PATH = Path(
+    os.environ.get("MEDISCAN_SCOPE_MODEL_PATH", MODELS_DIR / "scope_classifier.pt")
 )
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
@@ -28,13 +35,13 @@ DEFAULT_IMAGENET_MEAN = (0.485, 0.456, 0.406)
 DEFAULT_IMAGENET_STD = (0.229, 0.224, 0.225)
 DEFAULT_CONFIDENCE_THRESHOLD = 0.60
 DEFAULT_DOMAIN_COS_THRESHOLD = 0.64
+DEFAULT_SCOPE_COS_THRESHOLD = 0.73
+DEFAULT_SCOPE_PCA_ERR_THRESHOLD = 0.54
 DEFAULT_MIN_SHARPNESS_LAP_VAR = 5.0
 DEFAULT_MAX_FLAT_RATIO = 0.88
 
-INVALID_SKIN_IMAGE_MESSAGE = (
-    "Invalid Image: This image does not appear to be a suitable skin lesion image. "
-    "Please upload a clear skin or dermoscopic image."
-)
+INVALID_SKIN_IMAGE_MESSAGE = "Image not supported for Benign/Malignant classification."
+OTHER_SKIN_CONDITION_MESSAGE = "Other skin condition – not classified by this model."
 UNCERTAIN_PREDICTION_MESSAGE = (
     "Unable to classify reliably. Please upload a clearer image."
 )
@@ -43,7 +50,7 @@ _CPU_THREADS_CONFIGURED = False
 
 
 class InvalidDomainImageError(ValueError):
-    """Raised when an uploaded image fails skin/lesion domain validation."""
+    """Raised when an uploaded image fails non-skin/unsupported validation."""
 
 
 def _configure_cpu_runtime() -> None:
@@ -91,7 +98,11 @@ def validate_and_open_jpeg(filename: str | None, raw_bytes: bytes) -> Image.Imag
 def compute_image_quality_metrics(image: Image.Image) -> dict[str, float]:
     """Compute sharpness (Laplacian variance) and UI/document flatness on 224x224 RGB."""
     rgb = image if image.mode == "RGB" else image.convert("RGB")
-    resized = rgb.resize(TARGET_IMAGE_SIZE, Image.Resampling.BILINEAR) if rgb.size != TARGET_IMAGE_SIZE else rgb
+    resized = (
+        rgb.resize(TARGET_IMAGE_SIZE, Image.Resampling.BILINEAR)
+        if rgb.size != TARGET_IMAGE_SIZE
+        else rgb
+    )
     arr = np.asarray(resized, dtype=np.float32)
     gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
 
@@ -195,22 +206,29 @@ def build_triage_guidance(predicted_class: str, malignant_prob: float) -> dict[s
 
 
 class LesionAnalyzerService:
-    """Singleton-style CPU inference service keeping one model & domain gate in memory."""
+    """Singleton-style CPU inference service keeping one model & scope gate in memory."""
 
     def __init__(
         self,
         model_path: Path = DEFAULT_MODEL_PATH,
         domain_gate_path: Path | None = DEFAULT_DOMAIN_GATE_PATH,
+        scope_classifier_path: Path | None = DEFAULT_SCOPE_CLASSIFIER_PATH,
         confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
     ) -> None:
         self.model_path = Path(model_path)
-        self.domain_gate_path = Path(domain_gate_path) if domain_gate_path is not None else None
+        self.domain_gate_path = (
+            Path(domain_gate_path) if domain_gate_path is not None else None
+        )
+        self.scope_classifier_path = (
+            Path(scope_classifier_path) if scope_classifier_path is not None else None
+        )
         self.confidence_threshold = float(confidence_threshold)
         self._model: torch.nn.Module | None = None
         self._checkpoint: dict[str, Any] = {}
         self._gate_features: torch.nn.Module | None = None
         self._gate_centroids: torch.Tensor | None = None
         self._gate_meta: dict[str, Any] = {}
+        self._scope_head: dict[str, Any] | None = None
         self.device = torch.device("cpu")
 
     def is_loaded(self) -> bool:
@@ -218,6 +236,9 @@ class LesionAnalyzerService:
 
     def is_domain_gate_loaded(self) -> bool:
         return self._gate_features is not None and self._gate_centroids is not None
+
+    def is_scope_classifier_loaded(self) -> bool:
+        return self._scope_head is not None
 
     def ensure_loaded(self) -> None:
         if self._model is None:
@@ -233,6 +254,14 @@ class LesionAnalyzerService:
             self._gate_features, self._gate_centroids, self._gate_meta = (
                 load_domain_gate_checkpoint(self.domain_gate_path, device=self.device)
             )
+        if (
+            self._scope_head is None
+            and self.scope_classifier_path is not None
+            and self.scope_classifier_path.exists()
+        ):
+            self._scope_head = load_scope_classifier_checkpoint(
+                self.scope_classifier_path, device=self.device
+            )
 
     def get_model_info(self) -> dict[str, Any]:
         """Return non-sensitive metadata about the loaded checkpoint."""
@@ -241,23 +270,55 @@ class LesionAnalyzerService:
         return {
             "architecture": self._checkpoint.get("architecture", "mobilenet_v2"),
             "dataset": "ISIC 2016 Task 3 (Binary: Benign vs Malignant)",
+            "supported_classes": ["Benign", "Malignant"],
             "input_size": "224x224 RGB",
             "best_epoch": self._checkpoint.get("best_epoch"),
             "threshold": float(self._checkpoint.get("threshold", 0.5)),
             "confidence_threshold": self.confidence_threshold,
             "domain_gate_loaded": self.is_domain_gate_loaded(),
+            "scope_classifier_loaded": self.is_scope_classifier_loaded(),
             "model_available": self.model_path.exists(),
         }
 
-    def _compute_domain_similarity(self, tensor: torch.Tensor) -> float | None:
+    def _compute_domain_and_scope_metrics(
+        self, tensor: torch.Tensor
+    ) -> dict[str, float | None]:
+        """Compute embedding similarity, PCA residual, and optional scope probability."""
         if self._gate_features is None or self._gate_centroids is None:
-            return None
+            return {
+                "domain_similarity": None,
+                "pca_residual": None,
+                "scope_supported_prob": None,
+            }
+
         with torch.inference_mode():
             fmap = self._gate_features(tensor)
             emb = torch.nn.functional.adaptive_avg_pool2d(fmap, (1, 1)).flatten(1)
             emb = torch.nn.functional.normalize(emb, p=2, dim=1)
-            sims = torch.matmul(emb, self._gate_centroids.t())
-            return float(sims.max().item())
+            domain_cos = float(torch.matmul(emb, self._gate_centroids.t()).max().item())
+
+            pca_err: float | None = None
+            pca_mean = self._gate_meta.get("pca_mean")
+            pca_comps = self._gate_meta.get("pca_components")
+            if pca_mean is not None and pca_comps is not None:
+                centered = emb[0] - pca_mean
+                proj = torch.matmul(centered, pca_comps.t())
+                recon = pca_mean + torch.matmul(proj, pca_comps)
+                pca_err = float(torch.norm(emb[0] - recon).item())
+
+            scope_prob: float | None = None
+            if self._scope_head is not None:
+                logit = (
+                    torch.matmul(emb, self._scope_head["coef"].t())
+                    + self._scope_head["intercept"]
+                )
+                scope_prob = float(torch.sigmoid(logit).item())
+
+        return {
+            "domain_similarity": domain_cos,
+            "pca_residual": pca_err,
+            "scope_supported_prob": scope_prob,
+        }
 
     def predict_pil(
         self,
@@ -265,7 +326,7 @@ class LesionAnalyzerService:
         filename: str = "uploaded_lesion.jpg",
         report_id: str = "",
     ) -> dict[str, Any]:
-        """Validate skin/quality domain, run CPU inference, and enforce confidence gating."""
+        """Run domain validation, classification-scope checking, and binary inference."""
         self.ensure_loaded()
         assert self._model is not None
 
@@ -291,19 +352,30 @@ class LesionAnalyzerService:
         )
 
         try:
-            domain_cos = self._compute_domain_similarity(tensor)
+            gate = self._compute_domain_and_scope_metrics(tensor)
+            domain_cos = gate["domain_similarity"]
+            pca_err = gate["pca_residual"]
+            scope_prob = gate["scope_supported_prob"]
+
             cos_thresh = float(
                 self._gate_meta.get("domain_cos_threshold", DEFAULT_DOMAIN_COS_THRESHOLD)
             )
             if domain_cos is not None and domain_cos < cos_thresh:
                 raise InvalidDomainImageError(INVALID_SKIN_IMAGE_MESSAGE)
 
+            analyzed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            model_info = self.get_model_info()
+            validation_meta = {
+                "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
+                "pca_residual": round(pca_err, 4) if pca_err is not None else None,
+                "scope_supported_prob": round(scope_prob, 4) if scope_prob is not None else None,
+                "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
+            }
+
+            # Stage 2a: Sharpness check before scope/lesion classification
             min_lap = float(
                 self._gate_meta.get("min_sharpness_lap_var", DEFAULT_MIN_SHARPNESS_LAP_VAR)
             )
-            analyzed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            model_info = self.get_model_info()
-
             if quality["laplacian_var"] < min_lap:
                 return {
                     "status": "uncertain",
@@ -321,13 +393,49 @@ class LesionAnalyzerService:
                         "Educational & Research Prototype Only: This AI output is NOT a medical "
                         "diagnosis. Always consult a board-certified dermatologist."
                     ),
-                    "validation": {
-                        "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
-                        "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
-                    },
+                    "validation": validation_meta,
                     "model_info": model_info,
                 }
 
+            # Stage 2b: Classification-scope check (separate from Benign/Malignant confidence)
+            scope_cos_thresh = float(
+                self._gate_meta.get("scope_cos_threshold", DEFAULT_SCOPE_COS_THRESHOLD)
+            )
+            scope_pca_thresh = float(
+                self._gate_meta.get("scope_pca_err_threshold", DEFAULT_SCOPE_PCA_ERR_THRESHOLD)
+            )
+            scope_prob_thresh = float(
+                self._scope_head.get("threshold", 0.5) if self._scope_head else 0.5
+            )
+            out_of_scope_by_head = scope_prob is not None and scope_prob < scope_prob_thresh
+            out_of_scope_by_manifold = (
+                (domain_cos is not None and domain_cos < scope_cos_thresh)
+                or (pca_err is not None and pca_err > scope_pca_thresh)
+            )
+
+            if out_of_scope_by_head or out_of_scope_by_manifold:
+                return {
+                    "status": "out_of_scope",
+                    "scope_reason": "other_skin_condition_or_non_dermoscopic",
+                    "report_id": "",
+                    "filename": filename,
+                    "analyzed_at": analyzed_at,
+                    "image_dimensions": f"{orig_w}x{orig_h}",
+                    "predicted_class": "Out of Scope",
+                    "message": OTHER_SKIN_CONDITION_MESSAGE,
+                    "confidence_percent": None,
+                    "benign_probability": None,
+                    "malignant_probability": None,
+                    "disclaimer": (
+                        "Scope Notice: This model is trained only on ISIC 2016 Task 3 dermoscopic "
+                        "lesions (Benign vs Malignant) and is not trained on blisters, rashes, "
+                        "acne, eczema, or other skin conditions. Consult a qualified dermatologist."
+                    ),
+                    "validation": validation_meta,
+                    "model_info": model_info,
+                }
+
+            # Stage 3: Supported 2-class Benign/Malignant inference
             with torch.inference_mode():
                 logit = self._model(tensor)
                 malignant_prob = float(torch.sigmoid(logit).item())
@@ -347,17 +455,14 @@ class LesionAnalyzerService:
                 "image_dimensions": f"{orig_w}x{orig_h}",
                 "predicted_class": "Uncertain",
                 "message": UNCERTAIN_PREDICTION_MESSAGE,
-                "confidence_percent": round(confidence * 100.0, 2),
-                "benign_probability": round(benign_prob, 4),
-                "malignant_probability": round(malignant_prob, 4),
+                "confidence_percent": None,
+                "benign_probability": None,
+                "malignant_probability": None,
                 "disclaimer": (
                     "Educational & Research Prototype Only: Prediction confidence is below the "
                     "reliability threshold. This is NOT a medical diagnosis; consult a dermatologist."
                 ),
-                "validation": {
-                    "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
-                    "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
-                },
+                "validation": validation_meta,
                 "model_info": model_info,
             }
 
@@ -378,9 +483,6 @@ class LesionAnalyzerService:
             "summary_text": triage["summary_text"],
             "triage_recommendation": triage["triage_recommendation"],
             "disclaimer": triage["disclaimer"],
-            "validation": {
-                "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
-                "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
-            },
+            "validation": validation_meta,
             "model_info": model_info,
         }

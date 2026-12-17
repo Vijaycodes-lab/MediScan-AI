@@ -130,7 +130,7 @@ def load_domain_gate_checkpoint(
     gate_path: Path,
     device: str | torch.device = "cpu",
 ) -> tuple[nn.Sequential, torch.Tensor, dict[str, Any]]:
-    """Load compact fp16-stored ImageNet MobileNetV2 features + ISIC 2016 centroids."""
+    """Load compact fp16-stored ImageNet MobileNetV2 features, centroids, and PCA subspace."""
     if not gate_path.exists():
         raise FileNotFoundError(f"Domain gate checkpoint not found: {gate_path}")
 
@@ -145,4 +145,21 @@ def load_domain_gate_checkpoint(
     features.eval()
 
     centroids = payload.pop("centroids").float().to(device)
+    if "pca_mean" in payload:
+        payload["pca_mean"] = payload["pca_mean"].float().to(device)
+    if "pca_components" in payload:
+        payload["pca_components"] = payload["pca_components"].float().to(device)
     return features, centroids, payload
+
+
+def load_scope_classifier_checkpoint(
+    scope_path: Path,
+    device: str | torch.device = "cpu",
+) -> dict[str, Any]:
+    """Load optional supervised linear scope classifier head (<50 KB)."""
+    if not scope_path.exists():
+        raise FileNotFoundError(f"Scope classifier not found: {scope_path}")
+    payload = torch.load(scope_path, map_location=device, weights_only=False)
+    payload["coef"] = payload["coef"].float().to(device)
+    payload["intercept"] = payload["intercept"].float().to(device)
+    return payload

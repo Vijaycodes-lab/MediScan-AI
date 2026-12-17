@@ -125,15 +125,25 @@ analyzeBtn.addEventListener("click", async () => {
       throw new Error(payload.detail || "Analysis failed.");
     }
 
+    if (payload.status === "out_of_scope") {
+      document.getElementById("uncertainTitle").textContent = "Not Classified by This Model";
+      document.getElementById("uncertainMessage").textContent =
+        payload.message || "Other skin condition – not classified by this model.";
+      document.getElementById("uncertainMeta").textContent =
+        `Benign/Malignant percentages are withheld because this image falls outside the supported ISIC 2016 lesion task. Image size: ${payload.image_dimensions}.`;
+      document.getElementById("uncertainDisclaimer").textContent = payload.disclaimer || "";
+      emptyState.classList.add("hidden");
+      resultsPanel.classList.add("hidden");
+      uncertainBox.classList.remove("hidden");
+      return;
+    }
+
     if (payload.status === "uncertain") {
+      document.getElementById("uncertainTitle").textContent = "Uncertain Result";
       document.getElementById("uncertainMessage").textContent =
         payload.message || "Unable to classify reliably. Please upload a clearer image.";
-      const confNote =
-        payload.confidence_percent != null
-          ? `Model confidence: ${payload.confidence_percent.toFixed(2)}% (below ${(payload.model_info?.confidence_threshold * 100 || 60).toFixed(0)}% threshold).`
-          : "Image sharpness was too low for reliable analysis.";
       document.getElementById("uncertainMeta").textContent =
-        `${confNote} Image size: ${payload.image_dimensions}.`;
+        `Benign/Malignant percentages are withheld because image clarity or prediction confidence is insufficient. Image size: ${payload.image_dimensions}.`;
       document.getElementById("uncertainDisclaimer").textContent = payload.disclaimer || "";
       emptyState.classList.add("hidden");
       resultsPanel.classList.add("hidden");

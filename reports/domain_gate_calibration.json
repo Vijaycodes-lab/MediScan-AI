@@ -1,25 +1,33 @@
 {
   "domain_gate_path": "D:\\MediscanAI\\models\\domain_gate.pt",
-  "size_bytes": 4690761,
+  "size_bytes": 4860557,
   "domain_cos_threshold": 0.64,
-  "min_sharpness_lap_var": 10.0,
-  "max_flat_ratio": 0.85,
+  "scope_cos_threshold": 0.73,
+  "scope_pca_err_threshold": 0.54,
+  "min_sharpness_lap_var": 5.0,
+  "max_flat_ratio": 0.88,
   "val_stats": {
     "count": 180,
     "cos_min": 0.6862,
+    "cos_p1": 0.7691,
     "cos_p5": 0.7849,
     "cos_median": 0.8757,
+    "pca_err_p95": 0.4333,
+    "pca_err_p99": 0.473,
+    "pca_err_max": 0.5224,
     "lap_min": 10.1,
-    "lap_p5": 19.77,
     "flat_max": 0.7875
   },
   "test_stats": {
     "count": 379,
     "cos_min": 0.6957,
+    "cos_p1": 0.752,
     "cos_p5": 0.7907,
     "cos_median": 0.8732,
+    "pca_err_p95": 0.452,
+    "pca_err_p99": 0.5382,
+    "pca_err_max": 0.5671,
     "lap_min": 6.68,
-    "lap_p5": 14.59,
     "flat_max": 0.8592
   }
 }
