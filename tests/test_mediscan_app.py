@@ -213,20 +213,25 @@ class TestMediScanAI(unittest.TestCase):
                 self.assertEqual(blur_body["predicted_class"], "Uncertain")
                 self.assertEqual(blur_body["message"], UNCERTAIN_PREDICTION_MESSAGE)
 
-                # Low-confidence borderline lesion -> Uncertain, no forced diagnosis
-                if borderline_path.exists():
-                    with borderline_path.open("rb") as fh:
-                        unc_res = client.post(
-                            "/api/analyze",
-                            files={"file": ("ISIC_0000015.jpg", fh, "image/jpeg")},
-                        )
-                    self.assertEqual(unc_res.status_code, 200)
-                    unc_body = unc_res.json()
-                    self.assertEqual(unc_body["status"], "uncertain")
-                    self.assertEqual(unc_body["predicted_class"], "Uncertain")
-                    self.assertIsNone(unc_body["benign_probability"])
-                    self.assertIsNone(unc_body["malignant_probability"])
-                    self.assertEqual(unc_body["message"], UNCERTAIN_PREDICTION_MESSAGE)
+                # Low-confidence tie (~50%) -> Uncertain, no forced diagnosis
+                tie_analyzer = LesionAnalyzerService(
+                    model_path=ckpt_path,
+                    domain_gate_path=gate_path,
+                    scope_classifier_path=None,
+                    confidence_threshold=0.52,
+                )
+                tie_analyzer.ensure_loaded()
+                # Force classifier bias so sigmoid(~0.0) = 0.50 on an isolated copy
+                with torch.no_grad():
+                    tie_analyzer._model.classifier[1].weight.zero_()
+                    tie_analyzer._model.classifier[1].bias.zero_()
+                with Image.open(lesion_path) as im:
+                    unc_body = tie_analyzer.predict_pil(im.convert("RGB"), "tie_lesion.jpg")
+                self.assertEqual(unc_body["status"], "uncertain")
+                self.assertEqual(unc_body["predicted_class"], "Uncertain")
+                self.assertIsNone(unc_body["benign_probability"])
+                self.assertIsNone(unc_body["malignant_probability"])
+                self.assertEqual(unc_body["message"], UNCERTAIN_PREDICTION_MESSAGE)
 
                 # Verify scope head blocks Benign/Malignant percentages cleanly when triggered
                 out_scope_analyzer = LesionAnalyzerService(
