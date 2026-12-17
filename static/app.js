@@ -7,6 +7,7 @@ const errorBanner = document.getElementById("errorBanner");
 const analyzeBtn = document.getElementById("analyzeBtn");
 const resetBtn = document.getElementById("resetBtn");
 const emptyState = document.getElementById("emptyState");
+const uncertainBox = document.getElementById("uncertainBox");
 const resultsPanel = document.getElementById("resultsPanel");
 const statusPill = document.getElementById("modelStatusPill");
 
@@ -99,12 +100,15 @@ resetBtn.addEventListener("click", () => {
   analyzeBtn.disabled = true;
   clearError();
   resultsPanel.classList.add("hidden");
+  uncertainBox.classList.add("hidden");
   emptyState.classList.remove("hidden");
 });
 
 analyzeBtn.addEventListener("click", async () => {
   if (!selectedFile) return;
   clearError();
+  resultsPanel.classList.add("hidden");
+  uncertainBox.classList.add("hidden");
   analyzeBtn.disabled = true;
   analyzeBtn.textContent = "Analyzing...";
 
@@ -119,6 +123,22 @@ analyzeBtn.addEventListener("click", async () => {
     const payload = await res.json();
     if (!res.ok) {
       throw new Error(payload.detail || "Analysis failed.");
+    }
+
+    if (payload.status === "uncertain") {
+      document.getElementById("uncertainMessage").textContent =
+        payload.message || "Unable to classify reliably. Please upload a clearer image.";
+      const confNote =
+        payload.confidence_percent != null
+          ? `Model confidence: ${payload.confidence_percent.toFixed(2)}% (below ${(payload.model_info?.confidence_threshold * 100 || 60).toFixed(0)}% threshold).`
+          : "Image sharpness was too low for reliable analysis.";
+      document.getElementById("uncertainMeta").textContent =
+        `${confNote} Image size: ${payload.image_dimensions}.`;
+      document.getElementById("uncertainDisclaimer").textContent = payload.disclaimer || "";
+      emptyState.classList.add("hidden");
+      resultsPanel.classList.add("hidden");
+      uncertainBox.classList.remove("hidden");
+      return;
     }
 
     const header = document.getElementById("predictionHeader");

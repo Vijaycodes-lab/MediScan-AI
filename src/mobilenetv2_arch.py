@@ -1,4 +1,4 @@
-"""Standalone pure-PyTorch MobileNetV2 binary classifier for low-memory inference.
+"""Standalone pure-PyTorch MobileNetV2 binary classifier and domain-gate loader.
 
 Matches torchvision.models.mobilenet_v2 state_dict keys and forward math exactly
 so production inference does not need to import torchvision, pandas, or sklearn.
@@ -64,38 +64,41 @@ class InvertedResidual(nn.Module):
         return self.conv(x)
 
 
+def build_mobilenetv2_features() -> nn.Sequential:
+    """Build the MobileNetV2 convolutional backbone matching torchvision keys."""
+    input_channel = 32
+    last_channel = 1280
+    inverted_residual_setting = [
+        [1, 16, 1, 1],
+        [6, 24, 2, 2],
+        [6, 32, 3, 2],
+        [6, 64, 4, 2],
+        [6, 96, 3, 1],
+        [6, 160, 3, 2],
+        [6, 320, 1, 1],
+    ]
+
+    features: list[nn.Module] = [ConvBNReLU6(3, input_channel, stride=2)]
+    for t, c, n, s in inverted_residual_setting:
+        for i in range(n):
+            stride = s if i == 0 else 1
+            features.append(
+                InvertedResidual(input_channel, c, stride, expand_ratio=t)
+            )
+            input_channel = c
+    features.append(ConvBNReLU6(input_channel, last_channel, kernel_size=1))
+    return nn.Sequential(*features)
+
+
 class MobileNetV2Binary(nn.Module):
     """Exact MobileNetV2 architecture with single-logit binary classification head."""
 
     def __init__(self, dropout: float = 0.3) -> None:
         super().__init__()
-        input_channel = 32
-        last_channel = 1280
-        inverted_residual_setting = [
-            # t, c, n, s
-            [1, 16, 1, 1],
-            [6, 24, 2, 2],
-            [6, 32, 3, 2],
-            [6, 64, 4, 2],
-            [6, 96, 3, 1],
-            [6, 160, 3, 2],
-            [6, 320, 1, 1],
-        ]
-
-        features: list[nn.Module] = [ConvBNReLU6(3, input_channel, stride=2)]
-        for t, c, n, s in inverted_residual_setting:
-            for i in range(n):
-                stride = s if i == 0 else 1
-                features.append(
-                    InvertedResidual(input_channel, c, stride, expand_ratio=t)
-                )
-                input_channel = c
-        features.append(ConvBNReLU6(input_channel, last_channel, kernel_size=1))
-
-        self.features = nn.Sequential(*features)
+        self.features = build_mobilenetv2_features()
         self.classifier = nn.Sequential(
             nn.Dropout(p=dropout),
-            nn.Linear(last_channel, 1),
+            nn.Linear(1280, 1),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -121,3 +124,25 @@ def load_inference_checkpoint(
     model.to(device)
     model.eval()
     return model, checkpoint
+
+
+def load_domain_gate_checkpoint(
+    gate_path: Path,
+    device: str | torch.device = "cpu",
+) -> tuple[nn.Sequential, torch.Tensor, dict[str, Any]]:
+    """Load compact fp16-stored ImageNet MobileNetV2 features + ISIC 2016 centroids."""
+    if not gate_path.exists():
+        raise FileNotFoundError(f"Domain gate checkpoint not found: {gate_path}")
+
+    payload = torch.load(gate_path, map_location=device, weights_only=False)
+    fp16_sd = payload.pop("features_state_dict")
+    features = build_mobilenetv2_features()
+    fp32_sd = {k: v.float() for k, v in fp16_sd.items()}
+    del fp16_sd
+    features.load_state_dict(fp32_sd)
+    del fp32_sd
+    features.to(device)
+    features.eval()
+
+    centroids = payload.pop("centroids").float().to(device)
+    return features, centroids, payload

@@ -1,4 +1,4 @@
-"""Cached CPU MobileNetV2 inference service and triage guidance formatting."""
+"""Cached CPU MobileNetV2 inference service with domain & confidence validation."""
 
 from __future__ import annotations
 
@@ -13,17 +13,37 @@ import torch
 from PIL import Image, UnidentifiedImageError
 
 from src.config import MODELS_DIR, TARGET_IMAGE_SIZE
-from src.mobilenetv2_arch import load_inference_checkpoint
+from src.mobilenetv2_arch import load_domain_gate_checkpoint, load_inference_checkpoint
 
 DEFAULT_MODEL_PATH = Path(
     os.environ.get("MEDISCAN_MODEL_PATH", MODELS_DIR / "best_model.pth")
 )
+DEFAULT_DOMAIN_GATE_PATH = Path(
+    os.environ.get("MEDISCAN_DOMAIN_GATE_PATH", MODELS_DIR / "domain_gate.pt")
+)
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
+MIN_IMAGE_SIDE = 48
 DEFAULT_IMAGENET_MEAN = (0.485, 0.456, 0.406)
 DEFAULT_IMAGENET_STD = (0.229, 0.224, 0.225)
+DEFAULT_CONFIDENCE_THRESHOLD = 0.60
+DEFAULT_DOMAIN_COS_THRESHOLD = 0.64
+DEFAULT_MIN_SHARPNESS_LAP_VAR = 5.0
+DEFAULT_MAX_FLAT_RATIO = 0.88
+
+INVALID_SKIN_IMAGE_MESSAGE = (
+    "Invalid Image: This image does not appear to be a suitable skin lesion image. "
+    "Please upload a clear skin or dermoscopic image."
+)
+UNCERTAIN_PREDICTION_MESSAGE = (
+    "Unable to classify reliably. Please upload a clearer image."
+)
 
 _CPU_THREADS_CONFIGURED = False
+
+
+class InvalidDomainImageError(ValueError):
+    """Raised when an uploaded image fails skin/lesion domain validation."""
 
 
 def _configure_cpu_runtime() -> None:
@@ -66,6 +86,35 @@ def validate_and_open_jpeg(filename: str | None, raw_bytes: bytes) -> Image.Imag
         raise
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("Uploaded file is corrupted or not a readable JPEG image.") from exc
+
+
+def compute_image_quality_metrics(image: Image.Image) -> dict[str, float]:
+    """Compute sharpness (Laplacian variance) and UI/document flatness on 224x224 RGB."""
+    rgb = image if image.mode == "RGB" else image.convert("RGB")
+    resized = rgb.resize(TARGET_IMAGE_SIZE, Image.Resampling.BILINEAR) if rgb.size != TARGET_IMAGE_SIZE else rgb
+    arr = np.asarray(resized, dtype=np.float32)
+    gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+
+    lap = (
+        gray[:-2, 1:-1]
+        + gray[2:, 1:-1]
+        + gray[1:-1, :-2]
+        + gray[1:-1, 2:]
+        - 4.0 * gray[1:-1, 1:-1]
+    )
+    lap_var = float(lap.var())
+    dx = np.abs(np.diff(gray, axis=1))
+    flat_ratio = float((dx < 1.5).mean())
+    pixel_std = float(gray.std())
+
+    if resized is not rgb:
+        resized.close()
+
+    return {
+        "laplacian_var": lap_var,
+        "flat_ratio": flat_ratio,
+        "pixel_std": pixel_std,
+    }
 
 
 def preprocess_pil_for_inference(
@@ -146,22 +195,43 @@ def build_triage_guidance(predicted_class: str, malignant_prob: float) -> dict[s
 
 
 class LesionAnalyzerService:
-    """Singleton-style CPU inference service keeping one MobileNetV2 instance in memory."""
+    """Singleton-style CPU inference service keeping one model & domain gate in memory."""
 
-    def __init__(self, model_path: Path = DEFAULT_MODEL_PATH) -> None:
+    def __init__(
+        self,
+        model_path: Path = DEFAULT_MODEL_PATH,
+        domain_gate_path: Path | None = DEFAULT_DOMAIN_GATE_PATH,
+        confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+    ) -> None:
         self.model_path = Path(model_path)
+        self.domain_gate_path = Path(domain_gate_path) if domain_gate_path is not None else None
+        self.confidence_threshold = float(confidence_threshold)
         self._model: torch.nn.Module | None = None
         self._checkpoint: dict[str, Any] = {}
+        self._gate_features: torch.nn.Module | None = None
+        self._gate_centroids: torch.Tensor | None = None
+        self._gate_meta: dict[str, Any] = {}
         self.device = torch.device("cpu")
 
     def is_loaded(self) -> bool:
         return self._model is not None
+
+    def is_domain_gate_loaded(self) -> bool:
+        return self._gate_features is not None and self._gate_centroids is not None
 
     def ensure_loaded(self) -> None:
         if self._model is None:
             _configure_cpu_runtime()
             self._model, self._checkpoint = load_inference_checkpoint(
                 self.model_path, device=self.device
+            )
+        if (
+            self._gate_features is None
+            and self.domain_gate_path is not None
+            and self.domain_gate_path.exists()
+        ):
+            self._gate_features, self._gate_centroids, self._gate_meta = (
+                load_domain_gate_checkpoint(self.domain_gate_path, device=self.device)
             )
 
     def get_model_info(self) -> dict[str, Any]:
@@ -174,8 +244,20 @@ class LesionAnalyzerService:
             "input_size": "224x224 RGB",
             "best_epoch": self._checkpoint.get("best_epoch"),
             "threshold": float(self._checkpoint.get("threshold", 0.5)),
+            "confidence_threshold": self.confidence_threshold,
+            "domain_gate_loaded": self.is_domain_gate_loaded(),
             "model_available": self.model_path.exists(),
         }
+
+    def _compute_domain_similarity(self, tensor: torch.Tensor) -> float | None:
+        if self._gate_features is None or self._gate_centroids is None:
+            return None
+        with torch.inference_mode():
+            fmap = self._gate_features(tensor)
+            emb = torch.nn.functional.adaptive_avg_pool2d(fmap, (1, 1)).flatten(1)
+            emb = torch.nn.functional.normalize(emb, p=2, dim=1)
+            sims = torch.matmul(emb, self._gate_centroids.t())
+            return float(sims.max().item())
 
     def predict_pil(
         self,
@@ -183,36 +265,110 @@ class LesionAnalyzerService:
         filename: str = "uploaded_lesion.jpg",
         report_id: str = "",
     ) -> dict[str, Any]:
-        """Preprocess a validated PIL image on CPU and return prediction & triage."""
+        """Validate skin/quality domain, run CPU inference, and enforce confidence gating."""
         self.ensure_loaded()
         assert self._model is not None
+
+        orig_w, orig_h = image.size
+        if min(orig_w, orig_h) < MIN_IMAGE_SIDE:
+            raise InvalidDomainImageError(INVALID_SKIN_IMAGE_MESSAGE)
+
+        quality = compute_image_quality_metrics(image)
+        max_flat = float(self._gate_meta.get("max_flat_ratio", DEFAULT_MAX_FLAT_RATIO))
+        if quality["pixel_std"] < 4.0 or quality["flat_ratio"] > max_flat:
+            raise InvalidDomainImageError(INVALID_SKIN_IMAGE_MESSAGE)
 
         img_size = tuple(self._checkpoint.get("image_size", [224, 224]))
         mean = tuple(self._checkpoint.get("imagenet_mean", DEFAULT_IMAGENET_MEAN))
         std = tuple(self._checkpoint.get("imagenet_std", DEFAULT_IMAGENET_STD))
         threshold = float(self._checkpoint.get("threshold", 0.5))
 
-        orig_w, orig_h = image.size
         tensor = preprocess_pil_for_inference(
             image,
             image_size=(int(img_size[0]), int(img_size[1])),
             mean=(float(mean[0]), float(mean[1]), float(mean[2])),
             std=(float(std[0]), float(std[1]), float(std[2])),
         )
-        with torch.inference_mode():
-            logit = self._model(tensor)
-            malignant_prob = float(torch.sigmoid(logit).item())
-        del tensor
+
+        try:
+            domain_cos = self._compute_domain_similarity(tensor)
+            cos_thresh = float(
+                self._gate_meta.get("domain_cos_threshold", DEFAULT_DOMAIN_COS_THRESHOLD)
+            )
+            if domain_cos is not None and domain_cos < cos_thresh:
+                raise InvalidDomainImageError(INVALID_SKIN_IMAGE_MESSAGE)
+
+            min_lap = float(
+                self._gate_meta.get("min_sharpness_lap_var", DEFAULT_MIN_SHARPNESS_LAP_VAR)
+            )
+            analyzed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            model_info = self.get_model_info()
+
+            if quality["laplacian_var"] < min_lap:
+                return {
+                    "status": "uncertain",
+                    "uncertain_reason": "low_sharpness",
+                    "report_id": "",
+                    "filename": filename,
+                    "analyzed_at": analyzed_at,
+                    "image_dimensions": f"{orig_w}x{orig_h}",
+                    "predicted_class": "Uncertain",
+                    "message": UNCERTAIN_PREDICTION_MESSAGE,
+                    "confidence_percent": None,
+                    "benign_probability": None,
+                    "malignant_probability": None,
+                    "disclaimer": (
+                        "Educational & Research Prototype Only: This AI output is NOT a medical "
+                        "diagnosis. Always consult a board-certified dermatologist."
+                    ),
+                    "validation": {
+                        "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
+                        "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
+                    },
+                    "model_info": model_info,
+                }
+
+            with torch.inference_mode():
+                logit = self._model(tensor)
+                malignant_prob = float(torch.sigmoid(logit).item())
+        finally:
+            del tensor
 
         benign_prob = 1.0 - malignant_prob
+        confidence = max(malignant_prob, benign_prob)
+
+        if confidence < self.confidence_threshold:
+            return {
+                "status": "uncertain",
+                "uncertain_reason": "low_confidence",
+                "report_id": "",
+                "filename": filename,
+                "analyzed_at": analyzed_at,
+                "image_dimensions": f"{orig_w}x{orig_h}",
+                "predicted_class": "Uncertain",
+                "message": UNCERTAIN_PREDICTION_MESSAGE,
+                "confidence_percent": round(confidence * 100.0, 2),
+                "benign_probability": round(benign_prob, 4),
+                "malignant_probability": round(malignant_prob, 4),
+                "disclaimer": (
+                    "Educational & Research Prototype Only: Prediction confidence is below the "
+                    "reliability threshold. This is NOT a medical diagnosis; consult a dermatologist."
+                ),
+                "validation": {
+                    "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
+                    "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
+                },
+                "model_info": model_info,
+            }
+
         predicted_class = "Malignant" if malignant_prob >= threshold else "Benign"
-        confidence = malignant_prob if predicted_class == "Malignant" else benign_prob
         triage = build_triage_guidance(predicted_class, malignant_prob)
 
         return {
+            "status": "ok",
             "report_id": report_id,
             "filename": filename,
-            "analyzed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "analyzed_at": analyzed_at,
             "image_dimensions": f"{orig_w}x{orig_h}",
             "predicted_class": predicted_class,
             "confidence_percent": round(confidence * 100.0, 2),
@@ -222,5 +378,9 @@ class LesionAnalyzerService:
             "summary_text": triage["summary_text"],
             "triage_recommendation": triage["triage_recommendation"],
             "disclaimer": triage["disclaimer"],
-            "model_info": self.get_model_info(),
+            "validation": {
+                "domain_similarity": round(domain_cos, 4) if domain_cos is not None else None,
+                "sharpness_laplacian_var": round(quality["laplacian_var"], 2),
+            },
+            "model_info": model_info,
         }

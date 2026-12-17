@@ -19,7 +19,8 @@ MediscanAI/
 │   ├── ISBI2016_ISIC_Part3_Training_GroundTruth.csv
 │   └── ISBI2016_ISIC_Part3_Test_GroundTruth.csv
 ├── models/
-│   └── best_model.pth         # Trained MobileNetV2 binary checkpoint (~8.7 MB)
+│   ├── best_model.pth         # Trained MobileNetV2 binary checkpoint (~8.7 MB)
+│   └── domain_gate.pt         # Frozen ImageNet fp16 features + ISIC centroids (~4.5 MB)
 ├── training/
 │   ├── preprocess.py          # 224x224 RGB preprocessing, stratified splits, augmentation
 │   ├── model.py               # MobileNetV2 ImageNet transfer-learning architecture

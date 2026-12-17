@@ -49,6 +49,13 @@
         Upload a JPG/JPEG skin lesion image and click <strong>Analyze Lesion</strong> to view the prediction, confidence score, triage guidance, and downloadable PDF report.
       </div>
 
+      <div id="uncertainBox" class="uncertain-box hidden" role="status">
+        <h3>Uncertain Result</h3>
+        <p id="uncertainMessage" class="uncertain-msg">Unable to classify reliably. Please upload a clearer image.</p>
+        <p id="uncertainMeta" class="muted"></p>
+        <div id="uncertainDisclaimer" class="caution-box"></div>
+      </div>
+
       <div id="resultsPanel" class="results-panel hidden">
         <div class="prediction-header" id="predictionHeader">
           <div>

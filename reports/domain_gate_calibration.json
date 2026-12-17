@@ -1,0 +1,25 @@
+{
+  "domain_gate_path": "D:\\MediscanAI\\models\\domain_gate.pt",
+  "size_bytes": 4690761,
+  "domain_cos_threshold": 0.64,
+  "min_sharpness_lap_var": 10.0,
+  "max_flat_ratio": 0.85,
+  "val_stats": {
+    "count": 180,
+    "cos_min": 0.6862,
+    "cos_p5": 0.7849,
+    "cos_median": 0.8757,
+    "lap_min": 10.1,
+    "lap_p5": 19.77,
+    "flat_max": 0.7875
+  },
+  "test_stats": {
+    "count": 379,
+    "cos_min": 0.6957,
+    "cos_p5": 0.7907,
+    "cos_median": 0.8732,
+    "lap_min": 6.68,
+    "lap_p5": 14.59,
+    "flat_max": 0.8592
+  }
+}

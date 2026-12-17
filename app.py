@@ -16,7 +16,11 @@ from fastapi.templating import Jinja2Templates
 from PIL import Image
 
 from src.config import PROJECT_ROOT, REPORTS_DIR
-from src.inference_service import LesionAnalyzerService, validate_and_open_jpeg
+from src.inference_service import (
+    InvalidDomainImageError,
+    LesionAnalyzerService,
+    validate_and_open_jpeg,
+)
 from src.pdf_report import generate_analysis_pdf
 
 TEMPLATES_DIR = PROJECT_ROOT / "templates"
@@ -141,7 +145,10 @@ def create_app(
                 filename=Path(file.filename or "lesion.jpg").name,
                 report_id=report_id,
             )
-            store.save(report_id, image, result)
+            if result.get("status") == "ok":
+                store.save(report_id, image, result)
+        except InvalidDomainImageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             image.close()
         return result
