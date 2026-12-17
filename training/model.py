@@ -43,8 +43,10 @@ def load_trained_checkpoint(
         raise FileNotFoundError(f"Model checkpoint not found: {checkpoint_path}")
 
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    state_dict = checkpoint.pop("model_state_dict")
     model = build_mobilenetv2_binary(pretrained=False, freeze_until_block=0)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    model.load_state_dict(state_dict)
+    del state_dict
     model.to(device)
     model.eval()
     return model, checkpoint

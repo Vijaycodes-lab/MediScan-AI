@@ -1,4 +1,4 @@
-"""Cached MobileNetV2 inference service and triage guidance formatting."""
+"""Cached CPU MobileNetV2 inference service and triage guidance formatting."""
 
 from __future__ import annotations
 
@@ -8,20 +8,42 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 from PIL import Image, UnidentifiedImageError
 
-from src.config import MODELS_DIR
-from training.model import load_trained_checkpoint
-from training.preprocess import preprocess_pil_image
+from src.config import MODELS_DIR, TARGET_IMAGE_SIZE
+from src.mobilenetv2_arch import load_inference_checkpoint
 
-DEFAULT_MODEL_PATH = Path(os.environ.get("MEDISCAN_MODEL_PATH", MODELS_DIR / "best_model.pth"))
+DEFAULT_MODEL_PATH = Path(
+    os.environ.get("MEDISCAN_MODEL_PATH", MODELS_DIR / "best_model.pth")
+)
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
+DEFAULT_IMAGENET_MEAN = (0.485, 0.456, 0.406)
+DEFAULT_IMAGENET_STD = (0.229, 0.224, 0.225)
+
+_CPU_THREADS_CONFIGURED = False
+
+
+def _configure_cpu_runtime() -> None:
+    """Limit PyTorch CPU thread pools to keep memory overhead minimal on small hosts."""
+    global _CPU_THREADS_CONFIGURED
+    if _CPU_THREADS_CONFIGURED:
+        return
+    try:
+        torch.set_num_threads(1)
+    except RuntimeError:
+        pass
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        pass
+    _CPU_THREADS_CONFIGURED = True
 
 
 def validate_and_open_jpeg(filename: str | None, raw_bytes: bytes) -> Image.Image:
-    """Validate uploaded filename and JPEG image bytes safely."""
+    """Validate uploaded filename and JPEG image bytes in a single decode pass."""
     if not filename:
         raise ValueError("No filename was provided.")
     ext = Path(filename).suffix.lower()
@@ -34,17 +56,42 @@ def validate_and_open_jpeg(filename: str | None, raw_bytes: bytes) -> Image.Imag
 
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
-            img.verify()
-        with Image.open(io.BytesIO(raw_bytes)) as img:
             if (img.format or "").upper() != "JPEG":
                 raise ValueError(
                     f"Invalid image content: expected JPEG data, got {img.format or 'unknown'}."
                 )
-            return img.convert("RGB")
+            img.load()
+            return img.copy() if img.mode == "RGB" else img.convert("RGB")
     except ValueError:
         raise
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("Uploaded file is corrupted or not a readable JPEG image.") from exc
+
+
+def preprocess_pil_for_inference(
+    image: Image.Image,
+    image_size: tuple[int, int] = TARGET_IMAGE_SIZE,
+    mean: tuple[float, float, float] = DEFAULT_IMAGENET_MEAN,
+    std: tuple[float, float, float] = DEFAULT_IMAGENET_STD,
+) -> torch.Tensor:
+    """Resize to 224x224 RGB and normalize in-place without torchvision overhead."""
+    rgb_img = image if image.mode == "RGB" else image.convert("RGB")
+    if rgb_img.size != image_size:
+        resized = rgb_img.resize(image_size, Image.Resampling.BILINEAR)
+    else:
+        resized = rgb_img
+
+    arr = np.asarray(resized, dtype=np.float32)
+    if not arr.flags.writeable:
+        arr = arr.copy()
+    arr *= 1.0 / 255.0
+    arr -= np.asarray(mean, dtype=np.float32)
+    arr /= np.asarray(std, dtype=np.float32)
+
+    if resized is not rgb_img:
+        resized.close()
+
+    return torch.from_numpy(np.ascontiguousarray(arr.transpose(2, 0, 1))).unsqueeze(0)
 
 
 def build_triage_guidance(predicted_class: str, malignant_prob: float) -> dict[str, str]:
@@ -99,7 +146,7 @@ def build_triage_guidance(predicted_class: str, malignant_prob: float) -> dict[s
 
 
 class LesionAnalyzerService:
-    """Singleton-style inference service keeping MobileNetV2 loaded in memory."""
+    """Singleton-style CPU inference service keeping one MobileNetV2 instance in memory."""
 
     def __init__(self, model_path: Path = DEFAULT_MODEL_PATH) -> None:
         self.model_path = Path(model_path)
@@ -112,7 +159,8 @@ class LesionAnalyzerService:
 
     def ensure_loaded(self) -> None:
         if self._model is None:
-            self._model, self._checkpoint = load_trained_checkpoint(
+            _configure_cpu_runtime()
+            self._model, self._checkpoint = load_inference_checkpoint(
                 self.model_path, device=self.device
             )
 
@@ -135,17 +183,26 @@ class LesionAnalyzerService:
         filename: str = "uploaded_lesion.jpg",
         report_id: str = "",
     ) -> dict[str, Any]:
-        """Preprocess a validated PIL image and return structured prediction & triage."""
+        """Preprocess a validated PIL image on CPU and return prediction & triage."""
         self.ensure_loaded()
         assert self._model is not None
 
         img_size = tuple(self._checkpoint.get("image_size", [224, 224]))
+        mean = tuple(self._checkpoint.get("imagenet_mean", DEFAULT_IMAGENET_MEAN))
+        std = tuple(self._checkpoint.get("imagenet_std", DEFAULT_IMAGENET_STD))
         threshold = float(self._checkpoint.get("threshold", 0.5))
 
-        tensor = preprocess_pil_image(image, image_size=(int(img_size[0]), int(img_size[1])))
+        orig_w, orig_h = image.size
+        tensor = preprocess_pil_for_inference(
+            image,
+            image_size=(int(img_size[0]), int(img_size[1])),
+            mean=(float(mean[0]), float(mean[1]), float(mean[2])),
+            std=(float(std[0]), float(std[1]), float(std[2])),
+        )
         with torch.inference_mode():
-            logit = self._model(tensor.to(self.device))
+            logit = self._model(tensor)
             malignant_prob = float(torch.sigmoid(logit).item())
+        del tensor
 
         benign_prob = 1.0 - malignant_prob
         predicted_class = "Malignant" if malignant_prob >= threshold else "Benign"
@@ -156,7 +213,7 @@ class LesionAnalyzerService:
             "report_id": report_id,
             "filename": filename,
             "analyzed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "image_dimensions": f"{image.width}x{image.height}",
+            "image_dimensions": f"{orig_w}x{orig_h}",
             "predicted_class": predicted_class,
             "confidence_percent": round(confidence * 100.0, 2),
             "benign_probability": round(benign_prob, 4),

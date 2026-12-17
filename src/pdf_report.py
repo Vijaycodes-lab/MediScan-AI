@@ -89,9 +89,10 @@ def generate_analysis_pdf(
 
     # Embed a clean RGB thumbnail in the PDF buffer.
     thumb_buf = io.BytesIO()
-    rgb_thumb = image.convert("RGB").copy()
+    rgb_thumb = image.convert("RGB")
     rgb_thumb.thumbnail((320, 320))
-    rgb_thumb.save(thumb_buf, format="JPEG", quality=90)
+    rgb_thumb.save(thumb_buf, format="JPEG", quality=88)
+    rgb_thumb.close()
     thumb_buf.seek(0)
     rl_img = RLImage(thumb_buf, width=2.4 * inch, height=2.4 * inch, kind="proportional")
 

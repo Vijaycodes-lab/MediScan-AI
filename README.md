@@ -49,11 +49,17 @@ MediscanAI/
 
 ## Setup & Execution (Windows / VS Code)
 
-1. **Install dependencies (CPU PyTorch + web/PDF stack):**
-   ```powershell
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-   pip install -r requirements.txt
-   ```
+1. **Install dependencies:**
+   - **Production / Render inference only (lightweight CPU stack):**
+     ```powershell
+     pip install torch --index-url https://download.pytorch.org/whl/cpu
+     pip install -r requirements.txt
+     ```
+   - **Local training, evaluation, and full test suite:**
+     ```powershell
+     pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+     pip install -r requirements-dev.txt
+     ```
 
 2. **Verify the ISIC 2016 Task 3 dataset:**
    ```powershell
@@ -83,13 +89,18 @@ MediscanAI/
 
 ---
 
-## Deployment Guide
+## Deployment Guide (Render / Cloud)
 
-- **Separation of training & inference:** Only `app.py`, `src/`, `training/model.py`, `training/preprocess.py`, `templates/`, `static/`, and `models/best_model.pth` (~8.7 MB) are required in production. Do not bundle `dataset/` or `data/` in deployment images.
+- **Separation of training & inference:** `app.py` uses standalone CPU PyTorch (`src/mobilenetv2_arch.py` + `src/inference_service.py`) and never imports `training/`, `torchvision`, `pandas`, `scikit-learn`, `scipy`, `opencv-python`, or `matplotlib` at startup.
+- **Render Build Command:**
+  ```bash
+  pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt
+  ```
+- **Render Start Command:**
+  ```bash
+  uvicorn app:app --host 0.0.0.0 --port $PORT --workers 1
+  ```
 - **Environment variables:**
   - `MEDISCAN_MODEL_PATH` (optional): Override path to `best_model.pth` (defaults to `models/best_model.pth`).
-  - `PORT` (optional): Port used by your hosting provider, e.g.:
-    ```powershell
-    uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1
-    ```
-- **Memory & latency:** Using `--workers 1` keeps one MobileNetV2 instance (~8.7 MB checkpoint) cached in memory for low RAM usage on 16 GB or cloud-free-tier instances.
+  - `OMP_NUM_THREADS=1` / `MKL_NUM_THREADS=1` (recommended on 512 MB instances).
+- **Memory note:** Using `--workers 1` keeps one MobileNetV2 instance (~8.7 MB checkpoint) cached in memory without duplicating the PyTorch runtime across workers. On Windows, measured Working Set drops from ~491 MB to ~245–270 MB after optimization; on Linux (Render Free, 512 MB hard limit), PyTorch CPU RSS typically runs ~260–340 MB depending on allocator arenas, so `workers=1` and CPU-only `torch` are essential.

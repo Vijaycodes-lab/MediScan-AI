@@ -141,6 +141,27 @@ class TestMediScanAI(unittest.TestCase):
             missing_pdf = client.get("/api/report/doesnotexist/pdf")
             self.assertEqual(missing_pdf.status_code, 404)
 
+            # Verify ReportStore caches metadata dict only (no PIL Image kept in RAM)
+            self.assertIsInstance(store._meta_cache[payload["report_id"]], dict)
+
+    def test_app_import_excludes_heavy_training_modules(self) -> None:
+        import subprocess
+        import sys
+
+        code = (
+            "import sys, app; "
+            "bad = [m for m in ('torchvision','pandas','sklearn','scipy','cv2','matplotlib','training') if m in sys.modules]; "
+            "assert not bad, f'Unexpected heavy modules loaded: {bad}'; "
+            "print('OK')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("OK", proc.stdout)
+
     def test_pdf_generator_direct(self) -> None:
         img = Image.new("RGB", (180, 180), color=(140, 90, 80))
         pdf_bytes = generate_analysis_pdf(

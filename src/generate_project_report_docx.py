@@ -181,14 +181,10 @@ def build_project_report_docx(
     # 5. Open Source Code Link
     add_heading(doc, "5. Open Source Code Link", level=1)
     doc.add_paragraph(
-        "The project has been initialized and committed locally on Git branch 'main' (commit d743b81, 38 tracked "
-        "files, with raw dataset/ files excluded via .gitignore). Because GitHub CLI (gh) and remote GitHub "
-        "credentials are not configured in this environment, the repository has not yet been pushed to a remote URL."
+        "Repository URL: https://github.com/Vijaycodes-lab/MediScan-AI.git"
     )
     doc.add_paragraph(
-        "Push to GitHub with:\n"
-        "  git remote add origin https://github.com/<your-username>/MediscanAI.git\n"
-        "  git push -u origin main"
+        "The project is tracked on Git branch 'main' with raw dataset/ files excluded via .gitignore."
     )
 
     # 6. Future Scope

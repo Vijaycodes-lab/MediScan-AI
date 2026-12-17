@@ -1,0 +1,9 @@
+-r requirements.txt
+torchvision>=0.21.0
+pandas>=2.2.0
+scipy>=1.14.0
+scikit-learn>=1.5.0
+opencv-python>=4.10.0
+matplotlib>=3.9.0
+python-docx>=1.2.0
+httpx>=0.27.0
